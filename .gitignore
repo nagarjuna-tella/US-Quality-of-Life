@@ -1,0 +1,11 @@
+*.zip
+Rproject_test.html
+.Rhistory
+.RData
+.Ruserdata
+.Rproj.user/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+Rproject_test.R

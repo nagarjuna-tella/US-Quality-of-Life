@@ -1,0 +1,612 @@
+---
+title: "YouTube Data Analysis"
+author: "Nagarjuna Tella"
+date: "5/1/2022"
+output: 
+  html_document:
+    toc: true
+    toc_float: true
+    theme: united
+    code_folding: hide
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# Dataset Details
+This Data set is sourced from Kaggle, YouTube is world's famous video sharing website, The data set consists of several months of daily trending YouTube data from US, Russia, Mexico, Korea, Japan, India, England, France, Germany and Canada separately. The dataset contains the categorical data of Video category, In the initial dataset, each country has its individual file and the respective category names are stored in a JSON file, which is also imported.
+
+## Data Cleaning
+While looking at the initial data, There were few columns of data which were not required, such as Thumbnail, Video ID, Tags and Description. In addition, for a boarder analysis, The datasets from different countries have to stitched together. A function was build for this purpose to remove redundant data and use dyplr to map the categorical values to the id. Additional a country filed is added while stitching the datasets for better differentiation.
+
+```{r eval=TRUE, echo=TRUE, message=FALSE}
+library(psych)
+library(jsonlite)
+library(dplyr)
+library(ggplot2)
+library(ggrepel)
+library(readr)
+library(tidyverse)
+library(gridExtra)
+library(lubridate)
+library(corrplot)
+library(stringr)
+library(tm)
+library(wordcloud)
+library(reshape2)
+library(plotly)
+library(sampling)
+
+# Load Data
+US <-
+  read.csv(
+    '/Users/kirthiaparna/Downloads/archive (3)/USvideos.csv',
+    header = TRUE,
+    sep = ','
+  )
+RU <-
+  read.csv(
+    '/Users/kirthiaparna/Downloads/archive (3)/RUvideos.csv',
+    header = TRUE,
+    sep = ','
+  )
+MX <-
+  read.csv(
+    '/Users/kirthiaparna/Downloads/archive (3)/MXvideos.csv',
+    header = TRUE,
+    sep = ','
+  )
+KR <-
+  read.csv(
+    '/Users/kirthiaparna/Downloads/archive (3)/KRvideos.csv',
+    header = TRUE,
+    sep = ','
+  )
+JP <-
+  read.csv(
+    '/Users/kirthiaparna/Downloads/archive (3)/JPvideos.csv',
+    header = TRUE,
+    sep = ','
+  )
+IN <-
+  read.csv(
+    '/Users/kirthiaparna/Downloads/archive (3)/INvideos.csv',
+    header = TRUE,
+    sep = ','
+  )
+GB <-
+  read.csv(
+    '/Users/kirthiaparna/Downloads/archive (3)/GBvideos.csv',
+    header = TRUE,
+    sep = ','
+  )
+FR <-
+  read.csv(
+    '/Users/kirthiaparna/Downloads/archive (3)/FRvideos.csv',
+    header = TRUE,
+    sep = ','
+  )
+DE <-
+  read.csv(
+    '/Users/kirthiaparna/Downloads/archive (3)/DEvideos.csv',
+    header = TRUE,
+    sep = ','
+  )
+CA <-
+  read.csv(
+    '/Users/kirthiaparna/Downloads/archive (3)/CAvideos.csv',
+    header = TRUE,
+    sep = ','
+  )
+
+US_j <-
+  fromJSON('/Users/kirthiaparna/Downloads/archive (3)/US_category_id.json')
+RU_j <-
+  fromJSON('/Users/kirthiaparna/Downloads/archive (3)/RU_category_id.json')
+MX_j <-
+  fromJSON('/Users/kirthiaparna/Downloads/archive (3)/MX_category_id.json')
+KR_j <-
+  fromJSON('/Users/kirthiaparna/Downloads/archive (3)/KR_category_id.json')
+JP_j <-
+  fromJSON('/Users/kirthiaparna/Downloads/archive (3)/JP_category_id.json')
+IN_j <-
+  fromJSON('/Users/kirthiaparna/Downloads/archive (3)/IN_category_id.json')
+GB_j <-
+  fromJSON('/Users/kirthiaparna/Downloads/archive (3)/GB_category_id.json')
+FR_j <-
+  fromJSON('/Users/kirthiaparna/Downloads/archive (3)/FR_category_id.json')
+DE_j <-
+  fromJSON('/Users/kirthiaparna/Downloads/archive (3)/DE_category_id.json')
+CA_j <-
+  fromJSON('/Users/kirthiaparna/Downloads/archive (3)/CA_category_id.json')
+
+
+# Data Cleaning
+
+clean_df <- function(df, df_j) {
+  clean <-
+    c('video_id',
+      'tags',
+      'thumbnail_link',
+      'description')
+  df <- df[!names(df) %in% clean]
+  
+  cat_names <- NULL
+  for (index in seq_along(df_j$items$id)) {
+    cat_names <- rbind(cat_names,
+                       data.frame(id = df_j[["items"]][["id"]][[index]],
+                                  title = df_j[["items"]][["snippet"]][["title"]][[index]]))
+  }
+  
+  df$category_id <- plyr::mapvalues(df$category_id,
+                                    cat_names$id,
+                                    cat_names$title)
+  return(df)
+}
+
+US <- clean_df(US, US_j)
+US$country <- c('USA')
+RU <- clean_df(RU, RU_j)
+RU$country <- c('Russia')
+MX <- clean_df(MX, MX_j)
+MX$country <- c('Mexico')
+KR <- clean_df(KR, KR_j)
+KR$country <- c('South Korea')
+JP <- clean_df(JP, JP_j)
+JP$country <- c('Japan')
+IN <- clean_df(IN, IN_j)
+IN$country <- c('India')
+GB <- clean_df(GB, GB_j)
+GB$country <- c('England')
+FR <- clean_df(FR, FR_j)
+FR$country <- c('France')
+DE <- clean_df(DE, DE_j)
+DE$country <- c('Germany')
+CA <- clean_df(CA, CA_j)
+CA$country <- c('Canada')
+
+YT_data <-
+  as.data.frame(rbind(US, RU, MX, KR, JP, IN, GB, FR, DE, CA))
+YT_data$category_id[YT_data$category_id == '29'] <-
+  'Nonprofits & Activism'
+YT_data$comments_disabled <- toupper(YT_data$comments_disabled)
+YT_data$ratings_disabled <- toupper(YT_data$ratings_disabled)
+```
+
+```{r eval= TRUE, echo=TRUE}
+head(YT_data)
+```
+
+# Objective
+The Objective of this Analysis is to conduct a statistical analysis of the acquired data for better understanding of the dataset.
+
+# Statistical Analysis of the Data
+
+## Percentage of Video's by Coutry.
+After cleaning the data, checking the percentage distribution of the data, country wise would give us an picture on how balanced is our dataset after cleaning an merging different countries.
+
+```{r eval=TRUE, echo=TRUE, message=FALSE}
+# Percentage videos by country.
+YT_cat <-
+  YT_data %>% group_by(country, category_id) %>% summarise(
+    count = n(),
+    views = sum(views),
+    likes = sum(likes),
+    comments = sum(comment_count),
+    dislikes = sum(dislikes)
+  )
+
+yt_cnt <-
+  YT_cat %>% group_by(country) %>% summarise(count = sum(count)) %>% mutate(percent = round((count /
+                                                                                               sum(count)) * 100, 2))
+
+ggplot(data = yt_cnt, aes(x = '', y = percent, fill = country)) + geom_bar(stat = 'identity',
+                                                                           width = 1,
+                                                                           color = 'black') + coord_polar('y', start = 0) + theme_void() + geom_text(
+                                                                             aes(label = paste(percent, '%')),
+                                                                             position = position_stack(vjust = 0.4),
+                                                                             color = "black",
+                                                                             size = 3
+                                                                           ) +
+  scale_fill_brewer(palette = "Spectral") + ggtitle('Percentage of viedeos from different countries in data')
+
+```
+
+As seen above, most of the countries contribute equally with Japan as an exception with least amount of contribution.
+
+## Number of Video's by Category
+A statistical view of different categories present in the dataset with their weights. By this we can determine how the data is divided categorically. This will also help us answer the question, 'What kind of content do people consume on YouTube?'
+
+```{r, eval=TRUE, echo=TRUE, message=FALSE}
+# Number of Videos by categories
+YT_shsum <- YT_data %>%
+  group_by(category_id) %>%
+  summarise(
+    count = n(),
+    views = sum(views),
+    likes = sum(likes),
+    comments = sum(comment_count),
+    dislikes = sum(dislikes)
+  )
+```
+```{r, eval=TRUE, echo=TRUE, message=FALSE}
+ggplot(data = YT_shsum, aes(fct_reorder(category_id, count), count, fill =
+                              category_id)) +
+  geom_bar(stat = "identity") + theme(axis.text.x = element_text(angle = 30, hjust = 1),
+                                      plot.title = element_text(hjust = 0.5)) +
+  xlab('Categories') +
+  ylab("Count") +
+  ggtitle("Category Counts")
+```
+
+As we can see above that, Music and Entertainment are most consumed category among the YouTube viewers.
+
+## Total Views per Country
+Well, Since people consume a lot of Music and Entertainment, The next logical question would be, 'Who consumes the most among the countries?'.
+
+```{r, eval=TRUE, echo=TRUE, message=FALSE}
+# Number of views per country
+YT_country <- YT_data %>%
+  group_by(country) %>%
+  summarise(
+    count = n(),
+    views = sum(views),
+    likes = sum(likes),
+    comments = sum(comment_count),
+    dislikes = sum(dislikes)
+  )
+```
+```{r, eval=TRUE, echo=TRUE, message=FALSE}
+ggplot(data = YT_country, aes(fct_reorder(country, views), views, fill =
+                                country)) +
+  geom_bar(stat = "identity") + theme(axis.text.x = element_text(angle = 30, hjust = 1),
+                                      plot.title = element_text(hjust = 0.5)) +
+  xlab('Countries') +
+  ylab("Views") +
+  ggtitle("Views by Country")
+```
+
+As we can see above, England has the highest views among the 10 countries in our dataset.
+
+## Leading Category in each Country
+England is the biggest consumer of the content available in YouTube. Since England watches a lot of YouTube, What category do Britans prefer?
+Well, What categories do other contries watch the most?
+
+```{r, eval=TRUE, echo=TRUE, message=FALSE}
+# Leading category in the country
+
+YT_catviews <-
+  YT_cat %>% group_by(country) %>% filter(views == max(views))
+```
+```{r, eval=TRUE, echo=TRUE, message=FALSE}
+ggplot(data = YT_catviews, aes(country, views, fill = category_id)) +
+  geom_bar(stat = "identity") +
+  theme(axis.text.x = element_text(angle = 30, hjust = 1),
+        plot.title = element_text(hjust = 0.5)) +
+  xlab('Countries') +
+  ylab("Views") +
+  ggtitle("Higest Viewed Category in each Country")
+```
+
+As we can see above, among the 10 countries, 4 countries consume a lot of Music while the rest of the countries prefer Entertainment.
+
+## Plotting Views, Comments, Likes and Dislikes, Category wise.
+Does the astonishing stats of views for category Music also reflect on its, Likes, Dislikes and Comments as well?
+
+```{r, eval=TRUE, echo=TRUE, message=FALSE}
+ggplot(data = YT_shsum, aes(category_id, group = 1)) +
+  geom_line(aes(y = views), color = "black") +
+  theme(axis.text.x = element_text(angle = 30, hjust = 1),
+        plot.title = element_text(hjust = 0.5)) +
+  xlab('Video Category') +
+  ylab("Views") +
+  ggtitle("Views by Video Category")
+```
+
+For Reference
+
+```{r, eval=TRUE, echo=TRUE, message=FALSE}
+ggplot(data = YT_shsum, aes(category_id, group = 1)) +
+  geom_line(aes(y = likes, color = 'Likes')) +
+  geom_line(aes(y = comments, color = 'Comments')) +
+  geom_line(aes(y = dislikes, color = 'Dislikes')) +
+  theme(axis.text.x = element_text(angle = 30, hjust = 1),
+        plot.title = element_text(hjust = 0.5)) +
+  scale_color_manual(values = c(
+    'Likes' = 'red',
+    'Comments' = 'green',
+    'Dislikes' = 'blue'
+  )) +
+  labs(color = 'Legend') +
+  ggtitle('Likes, Comments and Dislikes') +
+  xlab('Category') + ylab('Values')
+```
+
+As we can infer from above that, there is some correlation among views and likes. While other attributes show some correlated shift, The value might be relatively significant.
+More Investigation needed..
+
+## Coorelation between Views, Likes, Comments and Dislikes
+From our previous test, we were able to determine that there was some coorelation among, likes and views. Let's Investigate..
+
+```{r, eval=TRUE, echo=TRUE, message=FALSE}
+yt_cor = cor(YT_data[, c("views", "likes", "dislikes", "comment_count")])
+
+corrplot.mixed(yt_cor, order = 'AOE')
+```
+
+So, Views and Likes have good correlation with value of 0.78, while Likes and Comments have the highest correlation, which didn't show up in our previous graph, which confirms our suspicion 
+
+## Top Trending Channel from each Country
+There must be few channels with multiple video's, and how many video's of these particular channel are trending, country wise.
+
+```{r, eval=TRUE, echo=TRUE, message=FALSE}
+# Top trending channel
+
+YT_channel <-
+  YT_data %>% group_by(country, channel_title) %>%   summarise(
+    count = n(),
+    views = sum(views),
+    likes = sum(likes),
+    comments = sum(comment_count),
+    dislikes = sum(dislikes)
+  )
+
+YT_tpch <-
+  YT_channel %>% group_by(country) %>% filter(count == max(count))
+```
+```{r, eval=TRUE, echo=TRUE, message=FALSE}
+ggplot(YT_tpch, aes(count, channel_title, fill = country)) +
+  geom_bar(stat = 'identity') + geom_label(aes(label = count), size = 3) + 
+  ggtitle('Top Trending Channels from each Country') + 
+  xlab('No of Videos') + ylab('Channel Name')
+```
+
+As we can see, VikatanTV from India has the most trending videos among all the countries.
+
+## Video's with Comments and Ratings Disabled country Wise
+Does disabling comments and rating maybe a differentiating factor among the normal and trending videos?
+
+```{r eval=TRUE, echo=TRUE, message=FALSE}
+# No of Video with comments and rating enabled and disabled by country (Categorical, Numerical Data Analysis)
+YT_cm <-
+  YT_data %>% group_by(country, comments_disabled) %>% summarise(count = n()) %>% filter(comments_disabled == "TRUE")
+
+YT_rt <-
+  YT_data %>% group_by(country, ratings_disabled) %>% summarise(count = n()) %>% filter(ratings_disabled == "TRUE")
+```
+```{r, eval=TRUE, echo=TRUE, message=FALSE}
+cm <-
+  ggplot(data = YT_cm, aes(country, count, fill = country)) + geom_bar(stat = 'identity') +
+  theme(
+    axis.text.x = element_text(angle = 30, hjust = 1),
+    plot.title = element_text(hjust = 0.5),
+    legend.position = 'none'
+  ) + geom_label(aes(label = count), size = 2) + ggtitle('Videos with comments disabled') + 
+  xlab('Country') + ylab('Count')
+
+rt <-
+  ggplot(data = YT_rt, aes(country, count, fill = country)) + geom_bar(stat = 'identity') +
+  theme(
+    axis.text.x = element_text(angle = 30, hjust = 1),
+    plot.title = element_text(hjust = 0.5),
+    legend.position = 'none'
+  ) + geom_label(aes(label = count), size = 2) + ggtitle('Videos with rating disabled') +
+  xlab('Country') + ylab('Count')
+
+grid.arrange(cm, rt, nrow = 1)
+```
+
+As we can see that there are quite a few video which are trending even when their comments and ratings are disabled.
+
+## Distribution of Likes
+How are Likes distributed among the countries?
+
+```{r, eval=TRUE, echo=TRUE, message=FALSE, warning=FALSE}
+plot_ly(
+  x = YT_data$country,
+  y = YT_data$likes,
+  type = 'box',
+  color = YT_data$category_id,
+  colors = 'Dark2'
+) %>% layout(title = 'Likes per Country')
+
+plot_ly(
+  x = YT_data$country,
+  y = YT_data$likes,
+  type = 'bar',
+  color = YT_data$category_id,
+  colors = 'Dark2'
+) %>% layout(title = 'Likes per Country')
+```
+
+Well there are quite a lot of Outliers among the data for every country.
+
+## Publish Time analysis
+We can see how many videos are published in (a) per month over the course of the year and how many views are recorded in (b) per month over the course of the year in the bar plots below (a) and (b). 
+
+```{r, eval=TRUE, echo=TRUE, message=FALSE, warning=FALSE}
+YT_data$month = factor(month(YT_data$publish_time))
+month_count <-
+  YT_data %>% group_by(month) %>% summarise(count = n(), views = sum(views))
+# video records
+vr <- ggplot(data = month_count, aes(month, count)) +
+  geom_bar(stat = "identity", fill = 'darkred') +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  xlab('Month') + ylab("Count") + ggtitle("Video Records by Month")
+# number of views
+nv <- ggplot(data = month_count, aes(month, views)) +
+  geom_bar(stat = "identity", fill = 'darkblue') +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  xlab('Month') + ylab("Views") + ggtitle("Video Views by Month")
+grid.arrange(vr, nv, nrow = 1)
+```
+
+As can be seen, activity increased in the first half of the year before dropping in the beginning of the second half. On the other hand, the number of videos published near the end of the year is increasing once more.
+
+## Central Limiting Theorom
+According to the Central Limit Theorem, the sample mean distribution for a given population sample size has a normal shape. The theory is illustrated in the following sections using various input data distributions. As a result, we can employ statistical procedures that assume normality even when the population is non-normal. Using 'Likes' attribute in this data set the applicability of the central limit theorem can be shown. As seen in the histograms below, the sample means of 1000 random samples with sample sizes of 10, 20, 30, and 40 follow a normal distribution.
+
+```{r, eval=TRUE, echo=TRUE, message=FALSE, warning=FALSE}
+mean(YT_data$likes)
+
+par(mfrow = c(2, 2))
+samp_l <- c(10, 20, 30, 40)
+colr <- c('red', 'green', 'blue', 'yellow')
+
+for (sp in samp_l) {
+  xnb1 <- numeric()
+  for (i in 1:1000) {
+    xnb1[i] <- mean(sample(YT_data$likes, sp, replace = FALSE))
+  }
+  hist(
+    xnb1,
+    prob = TRUE,
+    main = paste('Sample Size', sp),
+    col = colr[(sp / 10)],
+    xlab = 'Likes'
+  )
+  cat(
+    'Sample Size:',
+    sp,
+    '|',
+    'Mean:',
+    mean(xnb1),
+    '|',
+    'Standard Deviation:',
+    sd(xnb1),
+    '\n'
+  )
+}
+par(mfrow = c(1, 1))
+```
+
+## Sampling
+Sampling is a technique for identifying and analyzing trends or patterns in a subset of a larger collection of data. It's also a good strategy for predicting certain types of data or information. There are numerous sorts of sampling techniques that can be used with data. Simple random sample without replacement, systematic, and stratified sampling approaches were utilized in this study.
+
+```{r, eval=TRUE, echo=TRUE, message=FALSE, warning=FALSE}
+set.seed(9291)
+t5 <-
+  names(sort(table(YT_data$category_id), decreasing = TRUE)[1:5])
+t5_d <- subset(YT_data, YT_data$category_id %in% t5)
+sm_size = 500
+
+pop_s <- table(t5_d$category_id)
+ps_pop = round((as.numeric(pop_s) / nrow(t5_d)) * 100, 2)
+
+pop_sg <-
+  plot_ly(
+    x = names(pop_s),
+    y = pop_s,
+    type = 'bar',
+    name = 'Population'
+  )
+
+print('Population:')
+paste('Percentage of', names(pop_s), 'out of sample is:', ps_pop)
+
+# -*-
+
+idx = srswor(sm_size, nrow(t5_d))
+
+s_50 = table(t5_d$category_id[idx != 0])
+ps_50 = (as.numeric(s_50) / sm_size) * 100
+
+p_srswor <-
+  plot_ly(
+    x = names(s_50),
+    y = s_50,
+    type = 'bar',
+    name = 'SRSWOR'
+  )
+
+print('SRSWOR')
+paste('Percentage of', names(s_50), 'out of the sample is', ps_50)
+
+# -*-
+
+set.seed(9291)
+
+n_entries <- nrow(t5_d)
+
+k <- ceiling(n_entries / sm_size)
+
+r <- sample(k, 1)
+
+sm_b <- seq(r, by = k, length = sm_size)
+
+s_b <- table(t5_d$category_id[sm_b])
+ps_b <- (as.numeric(s_b) / sm_size) * 100
+
+p_systemic <-
+  plot_ly(
+    x = names(s_b),
+    y = s_b,
+    type = 'bar',
+    name = 'Systematic'
+  )
+
+print('Systemic')
+paste('Percentage of', names(s_b), 'out of the sample is:', ps_b)
+
+# -*-
+set.seed(9291)
+o.idx <- order(t5_d$category_id)
+data_d <- t5_d[o.idx,]
+s_d <- table(t5_d$category_id)
+sm_d <- round(sm_size * s_d / sum(s_d))
+smp_d <-
+  sampling::strata(
+    data_d,
+    stratanames = c("category_id"),
+    size = sm_d,
+    method = "srswor"
+  )
+smp <- getdata(data_d, smp_d)
+ss_d <- table(smp$category_id)
+pss_d <- (as.numeric(ss_d) / nrow(smp_d)) * 100
+
+p_stratified <-
+  plot_ly(
+    x = names(ss_d),
+    y = ss_d,
+    type = 'bar',
+    name = 'Stratified sample by category'
+  )
+print('Stratified:')
+paste('Percentage of', names(ss_d), 'out of sample is:', pss_d)
+
+subplot(pop_sg, p_srswor, p_systemic, p_stratified, nrows = 2)
+```
+
+# Conclusion
+Since we have Categorically and statistically analyzed the data, Let's check the Most repeating words among the Title of the Videos
+
+```{r, eval=TRUE, echo=TRUE, message=FALSE, warning=FALSE}
+# remove space and separate signs
+YT_data$adj_title <- gsub('["|"]', '', YT_data$title)
+YT_data$adj_title <- str_replace_all(YT_data$adj_title, " ", "")
+# count the number of titles per video
+YT_data$title_num = str_count(YT_data$title, '|') + 1
+# count total characters per title
+YT_data$title_chars = nchar(YT_data$adj_title)
+# count total words per title
+YT_data$sep_title <- gsub('["|"]', ' ', YT_data$title)
+YT_data$title_words <-
+  sapply(strsplit(YT_data$sep_title, "\\s+"), length)
+
+tag <- YT_data %>%
+  separate_rows(sep_title, sep = "\\ ") %>%
+  mutate(title = str_replace_all(sep_title, '"', "")) %>%
+  group_by(title) %>%
+  summarise(n = n()) %>%
+  filter(!(title %in% c("s", "the", "The", "and", "or", "a", "-", "")))
+
+wordcloud(
+  words = tag$title,
+  freq = tag$n,
+  max.words = 500,
+  random.order = FALSE,
+  colors = brewer.pal(8, "Dark2")
+)
+```
